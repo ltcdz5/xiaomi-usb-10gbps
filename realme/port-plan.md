@@ -3,12 +3,12 @@
 ## 目标
 
 在不替换内核的前提下，给真我 GT5 Pro 解锁 **OTG Host 模式**的 USB 3.2
-Gen 2（10 Gbps）。Device 模式由 `artifacts/` 里的校准 DTBO 负责；剩下的
+Gen 2（10 Gbps）。Device 模式由 `artifacts/` 里的速度 DTBO 负责；剩下的
 锁在 OPLUS 驱动里。
 
 ## 为什么只需要 host-only
 
-刷入校准 DTBO 后：
+刷入速度 DTBO 后：
 
 - 内层 dwc3 节点的 `maximum-speed = "super-speed-plus"`；
 - `mdwc->max_hw_supp_speed`、`dwc->maximum_speed` 和 gadget 速度都在 probe
@@ -50,9 +50,25 @@ Gen 2（10 Gbps）。Device 模式由 `artifacts/` 里的校准 DTBO 负责；�
 	}
 ```
 
-在原厂 DT（`maximum-speed = "super-speed"`、PHY `0x9f`）上，现有的 SM8650
-PHY 校准门槛仍然会拒绝这块板。这是故意的：不要在未校准的 PHY 上跑 Host
-解锁。
+## 设计冲突：PHY 校准门槛 vs PHY 覆盖
+
+现有 SM8650 分支的审计要求 PHY 已经过 10G 校准（`0x1578 != 0x9f`），而 GT5
+Pro 上可启动的速度 DTBO 不包含 PHY 覆盖，PHY 仍是原厂 `0x9f`。带 PHY 覆盖的
+v2 full DTBO 会被 ABL 拒绝并回 fastboot，因此 `host_only` 模块在 GT5 Pro 上
+无法同时满足“PHY 已校准”与“DTBO 可启动”两个条件。
+
+可选路线：
+
+1. 对 GT5 Pro 放宽 PHY 门槛，接受原厂 PHY 参数。设备模式实测 `super-speed-plus`
+   且 push 吞吐超过 Gen1，说明原厂 PHY 在该速率下可用；Host 模式的信号裕量仍需
+   实测确认。
+2. 修改 `vendor_boot` 里的 base DTB，替换 PHY 初始化序列。改动范围大于 DTBO，
+   需要重新打包并验证启动。
+3. 在模块运行时通过 PHY 驱动的 debugfs/寄存器接口完成校准，再启动 Host。
+   依赖具体内核驱动实现，移植成本最高。
+
+当前分支保留原有严格门槛，不默认放宽；选择放宽前应先完成 Host 模式下的链路
+稳定性与吞吐测试。
 
 ## 需要从目标机采集的输入
 

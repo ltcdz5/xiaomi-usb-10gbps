@@ -1,18 +1,23 @@
 """Build a GT5 Pro DTBO candidate with USB 3.2 Gen 2 link + SM8650 10G PHY tuning.
 
+DEPRECATED: v1 appended target-path fragments after __local_fixups__; the
+GT5 Pro bootloader rejected this layout and fell back to fastboot.  Use
+build_gt5pro_usb_v2.py --mode speed for the tested image.  This file is kept
+because v2 imports its parsing and verification helpers.
+
 Usage:
   pip install pyfdt
   python build_gt5pro_usb_calibrated.py \
       --stock-dtbo dtbo_a.img \
       --base-dt fdt.dtb \
-      --out artifacts/GT5Pro_USB10G_calibrated_UNSIGNED.dtbo
+      --out artifacts/GT5Pro_USB10G_v1_targetpath_DEPRECATED.dtbo
 
 Inputs (not shipped in this repository):
   dtbo_a.img  stock GT5 Pro DTBO partition image (two overlay entries)
   fdt.dtb     stock base device tree (provides the PHY init sequence)
 
 Output:
-  GT5Pro_USB10G_calibrated_UNSIGNED.dtbo (or --out)
+  GT5Pro_USB10G_v1_targetpath_DEPRECATED.dtbo (or --out)
 
 The stock overlays are not modified.  Two target-path fragments are appended to
 the end of each overlay entry:
@@ -47,7 +52,7 @@ from pyfdt.pyfdt import (
 ROOT = Path(__file__).resolve().parent
 STOCK_DTBO = ROOT / "dtbo_a.img"
 BASE_DT = ROOT / "fdt.dtb"
-OUTPUT = ROOT / "artifacts" / "GT5Pro_USB10G_calibrated_UNSIGNED.dtbo"
+OUTPUT = ROOT / "artifacts" / "GT5Pro_USB10G_v1_targetpath_DEPRECATED.dtbo"
 
 DTBO_MAGIC = 0xD7B7AB1E
 DTBO_HEADER_SIZE = 32

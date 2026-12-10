@@ -1,34 +1,40 @@
 # realme-gt5pro
 
-面向真我 GT5 Pro（RMX3888 / SM8650）的 USB 3.2 Gen 2（10Gbps）实验分支，包含校准 DTBO、离线构建脚本与 Host 模式解锁方案。
+面向真我 GT5 Pro（RMX3888 / SM8650）的 USB 3.2 Gen 2（10Gbps）实验分支，包含速度 DTBO、离线构建脚本与 Host 模式解锁方案。
 
 **适用对象**：具备 fastboot/ADB 操作能力、已备份 dtbo 分区，并接受实验性风险的 GT5 Pro 用户
 
+## 结论
+
+- 硬件支持 USB 3.2 Gen 2（10Gbps）。设备模式刷入速度 DTBO 后协商为 `super-speed-plus`，ADB push 512 MiB 用时 0.66 秒，约 776 MiB/s（6.51 Gbps）。
+- Device 模式的限制在设备树：原厂内层 `dwc3` 节点 `maximum-speed = "super-speed"`。
+- Host 模式的限制在 OPLUS 驱动：`dwc3_otg_start_host()` 写入 `FORCE_GEN1`，DTBO 无法覆盖。
+- PHY 的 `qcom,qmp-phy-init-seq` 覆盖会被 ABL 拒绝，带 PHY 覆盖的 DTBO 会回 fastboot。当前可用产物只改速度。
+
 ## 功能
 
-- **Device 模式解锁**：将内层 dwc3 节点的 `maximum-speed` 从 `super-speed` 覆盖为 `super-speed-plus`，使设备模式按 Gen2 初始化。
-- **PHY 10G 校准**：把 `qcom,qmp-phy-init-seq` 的四个 RX 均衡寄存器改为小米 14 Pro（同 SM8650）的 10G 值，不再停留在 Qualcomm 5G 基线。
-- **原厂 overlay 保留**：不修改原厂 entry 的任何属性，只在末尾追加两个 `target-path` fragment，避免破坏 `__local_fixups__` 偏移。
+- **Device 模式解锁**：在内层 dwc3 节点追加 `maximum-speed = "super-speed-plus"`，使设备模式按 Gen2 初始化。
+- **原厂 overlay 保留**：不修改原厂 entry 的任何属性，fragment 插入 `__symbols__` 之前，target 走原厂 `__fixups__` 的 `usb0` phandle。
 - **Host 模式方案**：分支内已加入 Realme 设备识别与 `host_only` 审计逻辑；合成目标机 `.ko` 后，通过 kprobe 清除 OPLUS 驱动在 `dwc3_otg_start_host()` 中写入的 `FORCE_GEN1`。
-- **离线校验**：构建脚本检查原厂属性、PHY 基线、token 前缀和模拟合并结果，产物不依赖 dtc/fdtput。
+- **离线校验**：构建脚本检查原厂属性、fragment 编号与模拟合并结果，产物不依赖 dtc/fdtput。
 
 ## 机型支持
 
 | 机型 | 代号 | 平台 | 状态 |
 | --- | --- | --- | --- |
-| 真我 GT5 Pro | `RE5C37` / `RMX3888` | SM8650 | 实验（Device 10G + PHY 校准；Host 待模块验证） |
+| 真我 GT5 Pro | `RE5C37` / `RMX3888` | SM8650 | 实验（Device 10G 已实机验证；Host 待模块验证） |
 
 ## 原理
 
 ### Device 模式
 
-原厂内层 dwc3 节点的 `maximum-speed = "super-speed"`。`dwc3-msm-core.c` 在 probe 时读取该属性并传给 `dwc3_msm_set_max_speed()`，因此设备模式最高为 Gen1。
+原厂内层 dwc3 节点的 `maximum-speed = "super-speed"`。`dwc3-msm-core.c` 在 probe 时读取该属性并传给 `dwc3_msm_set_max_speed()`，因此设备模式最高为 Gen1。速度 DTBO 只覆盖这一项。
 
 ### Host 模式
 
 OPLUS 驱动在 `dwc3_otg_start_host()` 中检测到 `PHY_HOST_MODE` 后，向 `USB3_PRI_LINK_REGS_LLUCTL(0)`（`0xd024`）的 BIT(10) `FORCE_GEN1_MASK` 写 1，对应源码注释 `/* disable host gen2 */`。该限制不在设备树中，DTBO 无法覆盖。
 
-### PHY 校准
+### PHY 校准（参考）
 
 原厂 `qcom,qmp-phy-init-seq` 使用 Qualcomm `pineapple` 基线，四个 RX 寄存器的值为 `0x1578=0x9f`、`0x1580=0x3d`、`0x1978=0x9f`、`0x1980=0x3d`。小米 14 Pro（`shennong`，SM8650）原生 10G，其 165 对序列与基线只有这四个值不同：
 
@@ -39,45 +45,61 @@ OPLUS 驱动在 `dwc3_otg_start_host()` 中检测到 `PHY_HOST_MODE` 后，向 `
 | `0x1978`（`RXB_RX_MODE_01_HIGH2`） | `0x9f` | `0x9c` |
 | `0x1980`（`RXB_RX_MODE_01_HIGH4`） | `0x3d` | `0x09` |
 
-`shennong` 另有两个 PCS TX 项（`PCS_G12S1_TXMGN_V0 = 0x1F`、`PCS_G12S1_TXDEEMPH_M3P5DB = 0x18`），当前候选未包含。`cliffs` 为 SM8635，不属于同平台参照。
+`shennong` 另有两个 PCS TX 项（`PCS_G12S1_TXMGN_V0 = 0x1F`、`PCS_G12S1_TXDEEMPH_M3P5DB = 0x18`）。`cliffs` 为 SM8635，不属于同平台参照。
+
+这些值只作为分析记录。任何带 PHY 覆盖的 DTBO 在 GT5 Pro 上都会被 ABL 拒绝，不能作为可刷产物。
+
+## 真机验证
+
+| 项目 | 结果 |
+| --- | --- |
+| 设备 | RMX3888（GT5 Pro），SM8650 |
+| 链路速度 | `super-speed-plus`（USB 3.2 Gen 2，10 Gbit/s） |
+| ADB push 512 MiB | 0.66 秒，776 MiB/s ≈ 6.51 Gbps |
+| ADB pull 单流 | 76 MiB/s |
+| ADB pull 4 并发 | 114 MiB/s |
+| `adb exec-out` | 16.7 MiB/s |
+| 设备端读文件 | 约 1 GB/s |
+
+push 方向已超过 Gen1 带宽，证明链路确实工作在 Gen2。
+
+pull 方向的数字明显异常：设备端读文件约 1 GB/s，删除 MTP function 后速度没有变化，说明瓶颈在主机侧 USB IN 通路，不是手机存储或 USB 协议。Gen1 状态曾测到约 450 MiB/s pull，Gen2 反而更低，这是待查的开放问题。
+
+## DTBO 版本
+
+| 版本 | 布局 | 结果 |
+| --- | --- | --- |
+| v1 target-path | fragment 追加在 `__local_fixups__` 之后 | bootloader 拒绝，进 fastboot |
+| v2 speed | fragment 插在 `__symbols__` 前，target 用 `__fixups__` 的 `usb0` phandle | 能启动，`super-speed-plus` 已验证 |
+| v2 full | v2 speed + PHY 覆盖 | bootloader 拒绝，进 fastboot |
+
+恢复时优先刷 25 MB 的完整 `dtbo` 备份。只刷约 1.5 MB 的小镜像时，如果上一次是失败镜像，可能仍停在 fastboot。
 
 ## 文件说明
 
 | 文件 | 说明 |
 | --- | --- |
-| `artifacts/GT5Pro_USB10G_calibrated_UNSIGNED.dtbo` | 校准 DTBO，1,531,904 字节，SHA-256 `BC21BC9A98E883750A1E8E61800879594FCD5D4A0C6E8AB3C8C9C5F392396546` |
-| `build_gt5pro_usb_calibrated.py` | DTBO 构建脚本，依赖 `pyfdt` |
+| `artifacts/GT5Pro_USB10G_speed_UNSIGNED.dtbo` | 速度 DTBO，1,527,808 字节，SHA-256 `B93AB8015F02167B2AB66855733C848624AD9FCE0DCD68F77949E5B009D25A36` |
+| `build_gt5pro_usb_v2.py` | DTBO 构建脚本，`--mode speed` / `--mode full`，依赖 `pyfdt` |
+| `build_gt5pro_usb_calibrated.py` | 旧 v1 构建器，保留给 v2 复用解析函数 |
 | `port-plan.md` | Host 模式 kprobe 移植方案 |
 | `harvest-device.ps1` | 采集 `dwc3-msm.ko`、boot 镜像与 live fdt 的脚本 |
 
 ## DTBO 说明
 
-每个 entry 在原厂内容末尾追加两个 fragment：
+v2 每个 entry 在原厂 762,479 字节的基础上增加 5 字节，插入一个 `fragment@142`：
 
-1. dwc3 子节点：`maximum-speed = "super-speed-plus"`；
-2. SS PHY 节点：`qcom,qmp-phy-init-seq` 替换为四个 10G RX 值。
+1. `target` 是 `0xFFFFFFFF`，由原厂 `__fixups__` 的 `usb0` 解析为 dwc3 节点；
+2. `__overlay__/a600000.dwc3` 只包含 `maximum-speed = "super-speed-plus"`。
 
-采用追加而非直接修改，是因为 `"super-speed"` 变为 `"super-speed-plus"` 会改变属性长度，推移后续结构偏移，使原厂 `__local_fixups__` 中 fragments 65..141 的偏移失效。追加 fragment 可保持原有 20,093 个 token 不变，fixup 偏移继续有效；若 fragment 未被应用，结果回落到原厂 5G，不会破坏原厂 overlay。
+fragment 必须插在 `__symbols__` 之前。v1 把 `target-path` fragment 追加在 `__local_fixups__` 之后，布局不被 GT5 Pro 的 bootloader 接受。
 
 构建脚本的自检项：
 
 - 原厂 `maximum-speed` 只出现一次，且为 `super-speed`；
 - SS PHY 只有一个 `qcom,usb-ssphy-qmp-dp-combo` 节点；
-- 四个 PHY 寄存器为预期基线值；
-- 每个 entry 前 20,093 个 token 不变，只新增 12 个 token；
-- 模拟合并后的值为 `maximum-speed=super-speed-plus` 和 `0x9c/0x09/0x9c/0x09`。
-
-## 版本差异
-
-仅改速度的旧候选直接把 `maximum-speed` 改成 `super-speed-plus`，可以把链路拉到 10G，但 PHY 仍为原厂 5G 参数，且 entry 经过整体重编：
-
-| 项目 | 仅速度旧候选 | 校准候选 |
-| --- | --- | --- |
-| 每个 entry 大小 | 762,352 字节 | 763,906 字节 |
-| `maximum-speed` | 直接修改 | 原厂值保留，末尾追加覆盖 |
-| PHY RX | `0x9f/0x3d` | `0x9c/0x09` |
-| overlay 形态 | 整体重编，比原厂少 127 字节 | 原厂前缀不动，只追加 fragment |
-| Host 模式 | Gen1 | Gen1 |
+- 每个 entry 的 fragment 编号和覆盖属性符合预期；
+- 模拟合并后的值为 `maximum-speed=super-speed-plus`。
 
 ## 构建
 
@@ -85,24 +107,26 @@ OPLUS 驱动在 `dwc3_otg_start_host()` 中检测到 `PHY_HOST_MODE` 后，向 `
 
 ```bash
 pip install pyfdt
-python realme/build_gt5pro_usb_calibrated.py \
+python realme/build_gt5pro_usb_v2.py --mode speed \
     --stock-dtbo /path/to/dtbo_a.img \
     --base-dt /path/to/fdt.dtb \
-    --out realme/artifacts/GT5Pro_USB10G_calibrated_UNSIGNED.dtbo
+    --out realme/artifacts/GT5Pro_USB10G_speed_UNSIGNED.dtbo
 ```
+
+`--mode full` 仅用于实验，产物会被当前 bootloader 拒绝。
 
 ## 验证
 
 1. 备份当前 `dtbo_a`、`dtbo_b` 分区。
-2. 将候选刷入当前槽的 `dtbo` 分区。
+2. 将速度 DTBO 刷入当前槽的 `dtbo` 分区。
 3. 开机后确认 `su -c 'cat /sys/class/udc/a600000.dwc3/current_speed'` 为 `super-speed-plus`。
 4. USBTreeView 应显示 `USB Version 3.2 Gen 2 (10 Gbit/s)` 和 `SuperSpeedPlus`。
-5. 在系统空闲时测试吞吐：2 GiB 单流 + 4×512 MiB 并发，与 Gen1 结果对比。
+5. 在系统空闲时测试吞吐：512 MiB push 应明显快于 Gen1。
 6. Host 模式（接 U 盘）仍为 5G，待 `host_only` 模块移植后验证。
 
 ## 注意事项
 
 - Host 模式限制来自 OPLUS 驱动，DTBO 无法解除；需要 `port-plan.md` 中的 kprobe 方案。
-- 四个 RX 值为小米 14 Pro 的板级参数，GT5 Pro 的实际信号裕量需真机验证；如出现链路回退或异常，恢复原厂 dtbo。
+- PHY 覆盖会导致 ABL 回 fastboot，不要把它放进要日常使用的 DTBO。
 - 保留原厂 `dtbo_a.img` 与当前 `dtbo_a_now.img` 备份。
 - 产物未签名。
