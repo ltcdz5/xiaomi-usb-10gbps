@@ -34,6 +34,14 @@
 
 OPLUS 驱动在 `dwc3_otg_start_host()` 中检测到 `PHY_HOST_MODE` 后，向 `USB3_PRI_LINK_REGS_LLUCTL(0)`（`0xd024`）的 BIT(10) `FORCE_GEN1_MASK` 写 1，对应源码注释 `/* disable host gen2 */`。该限制不在设备树中，DTBO 无法覆盖。
 
+真我 6.1.157 把这段写成了一个独立尾块，由一条 `tbnz w8, #0, fn+0x7ac` 跳进去，块内只有副作用：
+
+```
+readl  →  orr BIT(10)  →  writel  →  readl ×2  →  dev_info("Turn on host: FORCE_GEN1_MASK = %d")
+```
+
+块尾 `b` 回到主路径，不包含任何 Host 初始化。分支之后的下一条指令会重新载入被测寄存器。因此 hook 这条 `tbnz` 并清掉被测寄存器，即可安全跳过整块。该形态在合成器里记为 Pattern D，校验项见 `port-plan.md`。
+
 ### PHY 校准（参考）
 
 原厂 `qcom,qmp-phy-init-seq` 使用 Qualcomm `pineapple` 基线，四个 RX 寄存器的值为 `0x1578=0x9f`、`0x1580=0x3d`、`0x1978=0x9f`、`0x1980=0x3d`。小米 14 Pro（`shennong`，SM8650）原生 10G，其 165 对序列与基线只有这四个值不同：

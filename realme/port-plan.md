@@ -115,9 +115,32 @@ donor 必须提供与目标 Image 匹配的 `module_layout` 和 `_printk` CRC；
 
 `src/usb_10g_elf.h` 里的 `analyze_dwc3_msm_ko()` 从
 `dwc3_otg_start_host` 的 AArch64 指令里推导 `dwc3_msm` / `dwc3` 结构体
-偏移。它目前有小米 6.1（`tst` + `b.eq`）、6.6（`cbnz`）、6.12
-（`cmp` + `b.eq`）三种模式。真我 6.1.157 的编译结果可能命中其中一种，
-也可能需要新增一种模式。
+偏移。它有四种模式：
+
+| 模式 | 条件分支形态 | 适用 |
+| --- | --- | --- |
+| A | `tst` + `b.eq` | 小米 6.1 |
+| B | `cmp` + `b.eq` | 小米 6.12 |
+| C | `cbnz` | 小米 6.6 |
+| D | `tbnz wR, #0, <FORCE_GEN1 块>` | 真我 6.1.157 |
+
+A/B/C 都要求分支前面是"读 `ss_phy->flags`、比较、跳到 RMW"的内联形态。
+真我 6.1.157 把 `FORCE_GEN1` 写成了一个独立的尾块，由一条
+`tbnz w8, #0, fn+0x7ac` 跳进去，前三种模式都不适用。
+
+Pattern D 的严格校验项：
+
+- 函数内唯一的 `movz w*, #0xd024`（`USB3_PRI_LINK_REGS_LLUCTL(0)`）；
+- 分支目标是 `base_insn_off`，且测试位为 bit0；
+- `flags` 字节加载（`ldrb wR, [xB, #imm]`）直接喂给被测寄存器；
+- 回溯到 `ldr xB, [x{mdwc}, #ssphy_off]`，且中途没有任何指令改写 `xB`；
+- 块内 `add xR, x{base}, x{d024}` 唯一命中；
+- 块内存在 `mov x0, xR` → `bl readl` 与 `mov x1, xR` → `bl writel` 成对调用。
+
+块边界取 `bit10_off + 8`。跳过语义是安全的：该块只做
+`readl → orr BIT(10) → writel → readl ×2 → dev_info`，末尾
+`b` 回主路径，不包含任何 Host 初始化；分支之后的下一条指令会重新载入
+被测寄存器，清寄存器没有副作用。
 
 如果合成失败，错误信息会指出没匹配上的点（例如
 `expected 1 mov w*, #0xd024`、`failed to prove ss_phy->flags->tbz`）。

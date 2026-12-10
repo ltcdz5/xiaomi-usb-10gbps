@@ -749,7 +749,7 @@ static int analyze_dwc3_msm_ko(const char *ko_path, int dual_role,
 		uint32_t ssphy_insn_off = 0, flags_insn_off = 0, tbz_insn_off = 0;
 		uint32_t hook_off = 0, clear_gpr = 0xffffffffU;
 		uint32_t mov_mdwc_off = 0, dwc_gpr = 31U;
-		int got_hook = 0;
+		int got_hook = 0, pat_d = 0;
 
 		/* 1. Locate unique movz w*, #0xd024 */
 		for (uint32_t o = 0; o + 4 <= sz; o += 4) {
@@ -822,6 +822,105 @@ static int analyze_dwc3_msm_ko(const char *ko_path, int dual_role,
 				hook_off = pa_hook;
 				clear_gpr = pa_gpr;
 				ssphy_off = USB10G_NO_OFFSET;
+				got_hook = 1;
+			}
+		}
+
+		/* 5a. Pattern D: host_force_gen1 block is entered by a taken
+		 *     tbnz wR, #0, <base_insn_off> on ss_phy->flags bit0.
+		 *     Hooking the tbnz and clearing wR skips the whole block.
+		 */
+		if (!got_hook) {
+			uint32_t base_rt = rd_le32(tbuf + fn_off + base_insn_off) & 0x1fU;
+			uint32_t d024_rt = rd_le32(tbuf + fn_off + d024_off) & 0x1fU;
+			int pd_hits = 0;
+			uint32_t pd_hook = 0, pd_gpr = 0xffffffffU;
+			uint32_t pd_ss_insn = 0, pd_fl_insn = 0, pd_fl_off = 0;
+
+			for (uint32_t o = 4; o + 4 <= sz; o += 4) {
+				uint32_t w = rd_le32(tbuf + fn_off + o);
+				uint32_t tgt = 0;
+				int kind = 0;
+				if (!decode_cond_branch_target(o, w, sz, &tgt, &kind)) continue;
+				if (kind != 3 || tgt != base_insn_off) continue;
+
+				uint32_t rt = w & 0x1fU;
+				if (rt > 30U || rt == mdwc_reg) continue;
+				if (((w >> 19) & 0x1fU) != 0U) continue; /* must test bit0 */
+
+				/* flags byte load feeding the tested register */
+				uint32_t wfl = rd_le32(tbuf + fn_off + o - 4);
+				if ((wfl & 0xffc00000U) != 0x39400000U) continue;
+				if ((wfl & 0x1fU) != rt) continue;
+				uint32_t fl_base = (wfl >> 5) & 0x1fU;
+				uint32_t fl_off = (wfl >> 10) & 0xfffU;
+
+				/* ldr x{fl_base}, [x{mdwc_reg}, #ssphy_off] */
+				uint32_t ss_insn = 0;
+				int got_ss = 0;
+				for (uint32_t d = 8; d <= 0x40 && o >= d; d += 4) {
+					uint32_t wb = rd_le32(tbuf + fn_off + o - d);
+					if ((wb & 0xffc00000U) == 0xf9400000U &&
+					    ((wb >> 5) & 0x1fU) == mdwc_reg &&
+					    (wb & 0x1fU) == fl_base) {
+						ss_insn = o - d;
+						got_ss = 1;
+						break;
+					}
+					if (aarch64_insn_writes_reg(wb, fl_base)) break;
+				}
+				if (!got_ss) continue;
+
+				/* block must be a readl/writel pair on base + 0xd024 */
+				uint32_t add_rt = 0xffffffffU;
+				int add_hits = 0;
+				for (uint32_t b = base_insn_off;
+				     b + 4 <= sz && b < bit10_off; b += 4) {
+					uint32_t wb = rd_le32(tbuf + fn_off + b);
+					if ((wb & 0xffc00000U) == 0x8b000000U &&
+					    ((wb >> 5) & 0x1fU) == base_rt &&
+					    ((wb >> 16) & 0x1fU) == d024_rt) {
+						add_rt = wb & 0x1fU;
+						add_hits++;
+					}
+				}
+				if (add_hits != 1 || add_rt > 30U) continue;
+
+				uint32_t blk_end = bit10_off + 8U;
+				if (blk_end > sz) blk_end = sz;
+				int got_bl0 = 0, got_bl1 = 0;
+				for (uint32_t b = base_insn_off;
+				     b + 8 <= sz && b < blk_end; b += 4) {
+					uint32_t wb = rd_le32(tbuf + fn_off + b);
+					if ((wb & 0xffffffe0U) !=
+					    (0xaa0003e0U | (add_rt << 16))) continue;
+					uint32_t rd = wb & 0x1fU;
+					uint32_t wn = rd_le32(tbuf + fn_off + b + 4);
+					if ((wn & 0xfc000000U) != 0x94000000U) continue;
+					if (rd == 0U) got_bl0 = 1;
+					if (rd == 1U) got_bl1 = 1;
+				}
+				if (!got_bl0 || !got_bl1) continue;
+
+				pd_hits++;
+				pd_hook = o;
+				pd_gpr = rt;
+				pd_ss_insn = ss_insn;
+				pd_fl_insn = o - 4;
+				pd_fl_off = fl_off;
+			}
+			if (pd_hits > 1) {
+				fprintf(stderr, "error: ambiguous Pattern D tbnz candidates (%d)\n", pd_hits);
+				goto fail;
+			}
+			if (pd_hits == 1) {
+				hook_off = pd_hook;
+				clear_gpr = pd_gpr;
+				ssphy_off = USB10G_NO_OFFSET;
+				ssphy_flags_off = pd_fl_off;
+				ssphy_insn_off = pd_ss_insn;
+				flags_insn_off = pd_fl_insn;
+				pat_d = 1;
 				got_hook = 1;
 			}
 		}
@@ -1008,6 +1107,13 @@ static int analyze_dwc3_msm_ko(const char *ko_path, int dual_role,
 				add_clean_fp(p0, tbuf, dirty, fn_off, ssphy_insn_off);
 				add_clean_fp(p0, tbuf, dirty, fn_off, flags_insn_off);
 				add_clean_fp(p0, tbuf, dirty, fn_off, tbz_insn_off);
+			} else if (pat_d) {
+				add_clean_fp(p0, tbuf, dirty, fn_off, ssphy_insn_off);
+				add_clean_fp(p0, tbuf, dirty, fn_off, flags_insn_off);
+				if (hook_off >= 16) {
+					add_clean_fp(p0, tbuf, dirty, fn_off, hook_off - 16);
+					add_clean_fp(p0, tbuf, dirty, fn_off, hook_off - 12);
+				}
 			} else if (hook_off >= 16) {
 				add_clean_fp(p0, tbuf, dirty, fn_off, hook_off - 16);
 				add_clean_fp(p0, tbuf, dirty, fn_off, hook_off - 12);
