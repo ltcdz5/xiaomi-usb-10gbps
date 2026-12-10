@@ -71,10 +71,13 @@ Host 模式的信号裕量仍需实测。
 | ADB pull 4 并发 | 114 MiB/s |
 | `adb exec-out` | 16.7 MiB/s |
 | 设备端读文件 | 约 1 GB/s |
+| MTP 大文件（Gen1） | 最高约 450 MiB/s |
 
 push 方向已超过 Gen1 带宽，证明链路确实工作在 Gen2。
 
-pull 方向的数字明显异常：设备端读文件约 1 GB/s，删除 MTP function 后速度没有变化，说明瓶颈在主机侧 USB IN 通路，不是手机存储或 USB 协议。Gen1 状态曾测到约 450 MiB/s pull，Gen2 反而更低，这是待查的开放问题。
+pull 方向的数字明显异常：设备端读文件约 1 GB/s，删除 MTP function 后速度没有变化，说明瓶颈在主机侧 USB IN 通路，不是手机存储或 USB 协议。
+
+注意 Gen1 下的 450 MiB/s 是 MTP 传输大文件的峰值，不是 adb pull，两者走不同的 function 与主机侧协议栈，不能直接对比。Gen2 状态没有做同条件 MTP 对照，因此「Gen2 反而更慢」这个判断目前不成立，只把 adb pull 的低值记为待查的开放问题。
 
 ## DTBO 版本
 
