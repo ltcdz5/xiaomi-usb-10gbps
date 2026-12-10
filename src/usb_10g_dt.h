@@ -723,6 +723,7 @@ static void audit_dt_classify(struct dt_node *root, const char *device_opt,
 	struct dt_node *ssusb = NULL, *dwc3 = NULL, *ssphy = NULL, *redrv = NULL;
 	int is_canoe, is_sun, is_pineapple, is_kalama;
 	int is_realme_gt5pro = 0;
+	int is_realme_speed_plus = 0;
 	int has_eyegram, has_eyeseq, has_host_force_gen1;
 
 	memset(res, 0, sizeof(*res));
@@ -794,6 +795,9 @@ static void audit_dt_classify(struct dt_node *root, const char *device_opt,
 
 	/* Rule 1: Explicit USB 2.0 wiring (MUST run before PHY tuning checks!) */
 	p_maxspd = dt_get_prop(dwc3, "maximum-speed");
+	if (is_realme_gt5pro && p_maxspd &&
+	    strcmp((const char *)p_maxspd->val, "super-speed-plus") == 0)
+		is_realme_speed_plus = 1;
 	if (p_maxspd && strcmp((const char *)p_maxspd->val, "high-speed") == 0) {
 		res->status = DT_REJECT_USB2_ONLY;
 		snprintf(res->reason, sizeof(res->reason),
@@ -886,7 +890,7 @@ static void audit_dt_classify(struct dt_node *root, const char *device_opt,
 		int has_1578 = qmp_init_seq_get(p_init, 0x1578U, &v1578);
 		int tuned = (has_1d6c && v1d6c != 0x18U) || (has_1578 && v1578 != 0x9fU) ||
 			    (has_eyegram && has_eyeseq);
-		if (!tuned) {
+		if (!tuned && !is_realme_speed_plus) {
 			res->status = DT_REJECT_UNCALIBRATED_PHY;
 			snprintf(res->reason, sizeof(res->reason),
 				 "SM8650 (qcom,pineapple) ssphy uses untuned stock qmp-phy-init-seq");
@@ -903,11 +907,11 @@ static void audit_dt_classify(struct dt_node *root, const char *device_opt,
 	has_host_force_gen1 = (dt_get_prop(ssusb, "host-force-gen1") != NULL) ||
 			      (dt_get_prop(ssusb, "qcom,force-gen1") != NULL);
 
-	if (is_realme_gt5pro && p_maxspd &&
-	    strcmp((const char *)p_maxspd->val, "super-speed-plus") == 0) {
+	if (is_realme_speed_plus) {
 		res->status = DT_UNLOCK_HOST_FORCE_GEN1;
 		snprintf(res->reason, sizeof(res->reason),
 			 "Realme GT5 Pro (SM8650): device mode already 10G, "
+			 "stock PHY accepted for the speed-DTBO path, "
 			 "OPLUS host force-gen1 still needs runtime clear");
 	} else if (p_maxspd && strcmp((const char *)p_maxspd->val, "super-speed") == 0) {
 		res->status = DT_UNLOCK_DUAL_ROLE;

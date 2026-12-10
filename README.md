@@ -36,8 +36,8 @@ Realme GT5 Pro 的 Device 模式由 DT 的 `maximum-speed` 锁定，Host 模式�
 `dwc3_otg_start_host` 里的 `FORCE_GEN1` 锁定。`realme/artifacts` 的速度 DTBO
 负责把 `maximum-speed` 解到 `super-speed-plus`，设备模式实测 10G；本模块只负责
 在运行时清 Host 模式的 `FORCE_GEN1`。PHY 覆盖会被 ABL 拒绝，当前产物不含 PHY
-校准，原厂 PHY 参数下设备模式已能跑 Gen2；Host 模块的 PHY 门槛问题见
-`realme/port-plan.md`。
+校准，原厂 PHY 参数下设备模式已能跑 Gen2；GT5 Pro 的 PHY 门槛按机型放宽，
+Host 模式仍需实测，详见 `realme/port-plan.md`。
 
 ## 安装与使用
 

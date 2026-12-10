@@ -48,6 +48,9 @@ OPLUS 驱动在 `dwc3_otg_start_host()` 中检测到 `PHY_HOST_MODE` 后，向 `
 `shennong` 另有两个 PCS TX 项（`PCS_G12S1_TXMGN_V0 = 0x1F`、`PCS_G12S1_TXDEEMPH_M3P5DB = 0x18`）。`cliffs` 为 SM8635，不属于同平台参照。
 
 这些值只作为分析记录。任何带 PHY 覆盖的 DTBO 在 GT5 Pro 上都会被 ABL 拒绝，不能作为可刷产物。
+速度 DTBO 保留原厂 PHY；审计仅对 `RE5C37` / `RMX3888` 且
+`maximum-speed = "super-speed-plus"` 的状态放行，其他 SM8650 机型仍要求 PHY 校准。
+Host 模式的信号裕量仍需实测。
 
 ## 真机验证
 
@@ -97,9 +100,11 @@ fragment 必须插在 `__symbols__` 之前。v1 把 `target-path` fragment 追�
 构建脚本的自检项：
 
 - 原厂 `maximum-speed` 只出现一次，且为 `super-speed`；
-- SS PHY 只有一个 `qcom,usb-ssphy-qmp-dp-combo` 节点；
 - 每个 entry 的 fragment 编号和覆盖属性符合预期；
 - 模拟合并后的值为 `maximum-speed=super-speed-plus`。
+
+`--mode full` 额外检查 SS PHY 只有一个 `qcom,usb-ssphy-qmp-dp-combo` 节点，
+且四组 RX 寄存器符合原厂基线。
 
 ## 构建
 

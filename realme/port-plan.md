@@ -44,7 +44,15 @@ Gen 2（10 Gbps）。Device 模式由 `artifacts/` 里的速度 DTBO 负责；�
 	};
 	...
 	if (is_realme_gt5pro && p_maxspd &&
-	    strcmp((const char *)p_maxspd->val, "super-speed-plus") == 0) {
+	    strcmp((const char *)p_maxspd->val, "super-speed-plus") == 0)
+		is_realme_speed_plus = 1;
+	...
+	if (!tuned && !is_realme_speed_plus) {
+		res->status = DT_REJECT_UNCALIBRATED_PHY;
+		...
+	}
+	...
+	if (is_realme_speed_plus) {
 		res->status = DT_UNLOCK_HOST_FORCE_GEN1;
 		...
 	}
@@ -67,8 +75,10 @@ v2 full DTBO 会被 ABL 拒绝并回 fastboot，因此 `host_only` 模块在 GT5
 3. 在模块运行时通过 PHY 驱动的 debugfs/寄存器接口完成校准，再启动 Host。
    依赖具体内核驱动实现，移植成本最高。
 
-当前分支保留原有严格门槛，不默认放宽；选择放宽前应先完成 Host 模式下的链路
-稳定性与吞吐测试。
+本分支已采用路线 1：仅当机型为 `RE5C37` / `RMX3888` 且 live DT 的
+`maximum-speed = "super-speed-plus"` 时，审计允许原厂 PHY；其他 SM8650 机型
+仍要求 PHY 校准。设备模式 10G 已在真机验证；Host 模式的信号裕量与吞吐仍需
+后续实测。
 
 ## 需要从目标机采集的输入
 

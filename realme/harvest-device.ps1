@@ -1,13 +1,15 @@
 param(
-    [string]$Adb = "C:\Users\xutengfa\Downloads\platform-tools-latest-windows\platform-tools\adb.exe",
+    [string]$Adb = "adb",
     [string]$OutDir = (Join-Path $PSScriptRoot "harvest")
 )
 
 $ErrorActionPreference = "Stop"
 
-if (-not (Test-Path -LiteralPath $Adb)) {
+$adbCommand = Get-Command $Adb -ErrorAction SilentlyContinue
+if (-not $adbCommand) {
     throw "adb not found: $Adb"
 }
+$Adb = $adbCommand.Source
 
 $devices = & $Adb devices
 if ($devices -notmatch "\sdevice$") {

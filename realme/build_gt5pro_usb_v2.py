@@ -133,11 +133,14 @@ def main() -> int:
 
     base_fdt = base.load_fdt(args.base_dt.read_bytes())
     dwc3_path = base.find_dwc3_path(base_fdt)
-    ssphy_path, ssphy_node = base.find_ssphy_path(base_fdt)
-    phy_prop = base.find_property(ssphy_node, base.PHY_PROP)
-    if phy_prop is None:
-        raise SystemExit("base DT has no PHY init sequence")
-    phy_words = base.tuned_phy_words(phy_prop.words)
+    ssphy_path = None
+    phy_words = None
+    if args.mode == "full":
+        ssphy_path, ssphy_node = base.find_ssphy_path(base_fdt)
+        phy_prop = base.find_property(ssphy_node, base.PHY_PROP)
+        if phy_prop is None:
+            raise SystemExit("base DT has no PHY init sequence")
+        phy_words = base.tuned_phy_words(phy_prop.words)
 
     patched_entries = []
     for index, entry in enumerate(entries):
