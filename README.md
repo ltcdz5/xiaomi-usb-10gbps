@@ -29,7 +29,7 @@
 | 小米15 | 小米15 Pro / Ultra | `haotian / xuanyuan` | SM8750 | 原生10Gbps（自动跳过） |
 | Redmi K80 | Redmi K80 Pro | `miro` | SM8750 | 硬件USB 2.0（自动跳过） |
 | 小米14 | 小米14 | `houji` | SM8650 | 支持（双向限速解锁） |
-| 真我 | GT5 Pro | `RE5C37` / `RMX3888` | SM8650 | 实验（需先刷 `realme/artifacts` 速度 DTBO，仅 Host 解锁） |
+| 真我 | GT5 Pro | `RE5C37` / `RMX3888` | SM8650 | 实验（Device 10G 已实机验证；Host 待验证） |
 | 其他 | 联发科平台机型 | — | MediaTek | 不支持（自动跳过） |
 
 Realme GT5 Pro 的 Device 模式由 DT 的 `maximum-speed` 锁定，Host 模式由
@@ -43,15 +43,17 @@ Host 模式仍需实测，详见 `realme/port-plan.md`。
 
 ### 从Releases安装
 
-1. 前往 [Releases](https://github.com/dahetaoa/xiaomi-usb-10gbps/releases) 下载最新的 `xiaomi-usb-10gbps-*.zip`
+1. 前往 [Releases](https://github.com/ltcdz5/xiaomi-usb-10gbps/releases) 下载最新的 `xiaomi-usb-10gbps-*.zip`
 2. 在KernelSU、APatch或Magisk管理器中选择该压缩包刷入，等待端侧审计与合成完成后重启手机
+
+`realme-gt5pro` 分支的机型支持不在上游 Release 中，本分支请从源码构建。
 
 ### 源码构建
 
 在Linux或macOS环境下安装 `zig`（或 `aarch64-linux-musl-gcc` / `aarch64-linux-gnu-gcc`）后克隆仓库并运行构建脚本，产物位于 `dist/`
 
 ```bash
-git clone https://github.com/dahetaoa/xiaomi-usb-10gbps.git
+git clone -b realme-gt5pro https://github.com/ltcdz5/xiaomi-usb-10gbps.git
 cd xiaomi-usb-10gbps
 ./scripts/build.sh
 ```

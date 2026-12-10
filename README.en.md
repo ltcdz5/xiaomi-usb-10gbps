@@ -29,21 +29,33 @@ Verified against official ROM kernels and device trees; other Qualcomm models ar
 | Xiaomi 15 | Xiaomi 15 Pro / Ultra | `haotian / xuanyuan` | SM8750 | Native 10Gbps (auto-skipped) |
 | Redmi K80 | Redmi K80 Pro | `miro` | SM8750 | Hardware USB 2.0 (auto-skipped) |
 | Xiaomi 14 | Xiaomi 14 | `houji` | SM8650 | Supported (dual-role 10Gbps unlock) |
+| Realme | GT5 Pro | `RE5C37` / `RMX3888` | SM8650 | Experimental (Device 10G verified; Host pending) |
 | Other | MediaTek models | — | MediaTek | Unsupported (auto-skipped) |
+
+On the Realme GT5 Pro, Device mode is capped by the device-tree
+`maximum-speed`, while Host mode is capped by `FORCE_GEN1` in
+`dwc3_otg_start_host`. The speed DTBO in `realme/artifacts` raises Device mode
+to `super-speed-plus` and has been verified at 10G. The module handles only
+the runtime Host cap. A PHY override is rejected by ABL, so the current DTBO
+keeps the stock PHY parameters. The GT5 Pro PHY audit is relaxed for this
+model; Host mode remains unverified. See `realme/port-plan.md`.
 
 ## Installation & Usage
 
 ### Install from Releases
 
-1. Download the latest `xiaomi-usb-10gbps-*.zip` from [Releases](https://github.com/dahetaoa/xiaomi-usb-10gbps/releases)
+1. Download the latest `xiaomi-usb-10gbps-*.zip` from [Releases](https://github.com/ltcdz5/xiaomi-usb-10gbps/releases)
 2. Flash the zip in KernelSU, APatch, or Magisk Manager, wait for on-device audit and synthesis to finish, and reboot
+
+Model support from the `realme-gt5pro` branch is not included in upstream
+releases. Build this branch from source.
 
 ### Build from Source
 
 Install `zig` (or `aarch64-linux-musl-gcc` / `aarch64-linux-gnu-gcc`) on Linux or macOS, clone the repository, and run the build script; output files are written to `dist/`
 
 ```bash
-git clone https://github.com/dahetaoa/xiaomi-usb-10gbps.git
+git clone -b realme-gt5pro https://github.com/ltcdz5/xiaomi-usb-10gbps.git
 cd xiaomi-usb-10gbps
 ./scripts/build.sh
 ```

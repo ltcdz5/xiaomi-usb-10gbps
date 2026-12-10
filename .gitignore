@@ -4,3 +4,5 @@ module/bin/
 .DS_Store
 *_host
 *.dSYM/
+__pycache__/
+*.pyc

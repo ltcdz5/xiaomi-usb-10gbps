@@ -98,6 +98,9 @@ pull 方向的数字明显异常：设备端读文件约 1 GB/s，删除 MTP fun
 | `build_gt5pro_usb_calibrated.py` | 旧 v1 构建器，保留给 v2 复用解析函数 |
 | `port-plan.md` | Host 模式 kprobe 移植方案 |
 | `harvest-device.ps1` | 采集 `dwc3-msm.ko`、boot 镜像与 live fdt 的脚本 |
+| `backup-dtbo.ps1` | 在 fastboot 模式备份当前槽或 A/B 两槽的 `dtbo` |
+| `restore-dtbo.ps1` | 校验镜像摘要并把备份刷回当前 `dtbo` |
+| `verify_artifacts.py` | 校验已发布 DTBO 的摘要、entry 与 overlay 布局 |
 
 ## DTBO 说明
 
@@ -131,6 +134,9 @@ python realme/build_gt5pro_usb_v2.py --mode speed \
 
 `--mode full` 仅用于实验，产物会被当前 bootloader 拒绝。
 
+原厂输入不入库，因此仓库外的使用者可以校验已发布镜像的摘要与结构，
+但不能在缺少对应 ROM 原厂输入时独立重建同一镜像。
+
 ## 验证
 
 1. 备份当前 `dtbo_a`、`dtbo_b` 分区。
@@ -140,9 +146,52 @@ python realme/build_gt5pro_usb_v2.py --mode speed \
 5. 在系统空闲时测试吞吐：512 MiB push 应明显快于 Gen1。
 6. Host 模式（接 U 盘）仍为 5G，待 `host_only` 模块移植后验证。
 
+### 校验已发布产物
+
+```bash
+pip install pyfdt
+python realme/verify_artifacts.py
+```
+
+校验脚本逐项检查：
+
+- 文件摘要与 `artifacts/SHA256SUMS` 一致；
+- DTBO 包含 2 个 entry；
+- 每个 entry 恰好包含一个 `maximum-speed = "super-speed-plus"`；
+- 新增 fragment 的 `target` 使用外部 fixup；
+- fragment 位于 `__symbols__` 之前；
+- `__fixups__/usb0` 引用新增 fragment。
+
+### 备份与恢复
+
+设备进入 fastboot 后，备份当前槽：
+
+```powershell
+.\realme\backup-dtbo.ps1
+```
+
+备份 A/B 两槽：
+
+```powershell
+.\realme\backup-dtbo.ps1 -Both
+```
+
+恢复时传入完整备份：
+
+```powershell
+.\realme\restore-dtbo.ps1 -Image .\realme\backup\dtbo_a.img
+```
+
+脚本会在刷入前打印镜像 SHA-256。恢复应使用完整的原厂 `dtbo` 备份；
+约 1.5 MB 的实验镜像不能代替原厂备份。
+
 ## 注意事项
 
 - Host 模式限制来自 OPLUS 驱动，DTBO 无法解除；需要 `port-plan.md` 中的 kprobe 方案。
 - PHY 覆盖会导致 ABL 回 fastboot，不要把它放进要日常使用的 DTBO。
 - 保留原厂 `dtbo_a.img` 与当前 `dtbo_a_now.img` 备份。
 - 产物未签名。
+- Pattern D 来自真我 6.1.157 的指令形态。换用其他 ROM 或 OPLUS 驱动版本后，
+  合成器应因特征不匹配而拒绝，不能放宽校验强行生成模块。
+- Device 模式已验证不代表 Host 模式已验证。原厂 PHY 参数下 Host 侧的
+  信号裕量、吞吐与长期稳定性仍待实测。
