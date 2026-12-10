@@ -716,14 +716,27 @@ static void audit_dt_classify(struct dt_node *root, const char *device_opt,
 	static const char *const lazy_usb2_boards[] = {
 		"miro", "manet", "zorn", "fuxi", "nuwa", "vermeer", "socrates", NULL
 	};
+	static const char *const realme_gt5pro_devices[] = {
+		"RE5C37", "RMX3888", NULL
+	};
 	struct dt_prop *p_model, *p_rcompat, *p_maxspd, *p_usbphy;
 	struct dt_node *ssusb = NULL, *dwc3 = NULL, *ssphy = NULL, *redrv = NULL;
 	int is_canoe, is_sun, is_pineapple, is_kalama;
+	int is_realme_gt5pro = 0;
 	int has_eyegram, has_eyeseq, has_host_force_gen1;
 
 	memset(res, 0, sizeof(*res));
 	snprintf(res->soc, sizeof(res->soc), "unknown");
 	snprintf(res->model, sizeof(res->model), "unknown");
+
+	if (device_opt) {
+		for (int i = 0; realme_gt5pro_devices[i]; i++) {
+			if (strcasecmp(device_opt, realme_gt5pro_devices[i]) == 0) {
+				is_realme_gt5pro = 1;
+				break;
+			}
+		}
+	}
 
 	p_model = dt_get_prop(root, "model");
 	if (p_model && p_model->len > 0)
@@ -890,7 +903,13 @@ static void audit_dt_classify(struct dt_node *root, const char *device_opt,
 	has_host_force_gen1 = (dt_get_prop(ssusb, "host-force-gen1") != NULL) ||
 			      (dt_get_prop(ssusb, "qcom,force-gen1") != NULL);
 
-	if (p_maxspd && strcmp((const char *)p_maxspd->val, "super-speed") == 0) {
+	if (is_realme_gt5pro && p_maxspd &&
+	    strcmp((const char *)p_maxspd->val, "super-speed-plus") == 0) {
+		res->status = DT_UNLOCK_HOST_FORCE_GEN1;
+		snprintf(res->reason, sizeof(res->reason),
+			 "Realme GT5 Pro (SM8650): device mode already 10G, "
+			 "OPLUS host force-gen1 still needs runtime clear");
+	} else if (p_maxspd && strcmp((const char *)p_maxspd->val, "super-speed") == 0) {
 		res->status = DT_UNLOCK_DUAL_ROLE;
 		snprintf(res->reason, sizeof(res->reason),
 			 "10Gbps calibrated %s hardware with dwc3 maximum-speed=super-speed cap",

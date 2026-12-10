@@ -29,7 +29,13 @@
 | 小米15 | 小米15 Pro / Ultra | `haotian / xuanyuan` | SM8750 | 原生10Gbps（自动跳过） |
 | Redmi K80 | Redmi K80 Pro | `miro` | SM8750 | 硬件USB 2.0（自动跳过） |
 | 小米14 | 小米14 | `houji` | SM8650 | 支持（双向限速解锁） |
+| 真我 | GT5 Pro | `RE5C37` / `RMX3888` | SM8650 | 实验（需先刷 `realme/artifacts` 校准 DTBO，仅 Host 解锁） |
 | 其他 | 联发科平台机型 | — | MediaTek | 不支持（自动跳过） |
+
+Realme GT5 Pro 的 Device 模式由 DT 的 `maximum-speed` 锁定，Host 模式由
+`dwc3_otg_start_host` 里的 `FORCE_GEN1` 锁定。`realme/artifacts` 的校准 DTBO
+负责解 Device 模式并补上 SM8650 的 10G RX 校准；本模块只负责在运行时清
+Host 模式的 `FORCE_GEN1`。原厂 DT（未刷校准 DTBO）会被 PHY 校准门槛拒绝。
 
 ## 安装与使用
 
