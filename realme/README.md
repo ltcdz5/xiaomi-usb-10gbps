@@ -1,5 +1,11 @@
 # realme-gt5pro
 
+## ADB 实验模块
+
+[下载 KernelSU 模块 v0.1（mb15 + 512 KiB）](artifacts/GT5Pro-adbd-mb15-512k-v0.1.zip) · 作者 `ltcdz5`
+
+适用于真我 GT5 Pro（RMX3888）。在 KernelSU 管理器中选择 ZIP 安装并重启，安装时会校验设备型号和 adbd 版本。需要恢复时，在管理器中停用模块并重启。
+
 面向真我 GT5 Pro（RMX3888 / SM8650）的 USB 3.2 Gen 2（10Gbps）实验分支，包含速度 DTBO、离线构建脚本与 Host 模式解锁方案。
 
 **适用对象**：具备 fastboot/ADB 操作能力、已备份 dtbo 分区，并接受实验性风险的 GT5 Pro 用户
