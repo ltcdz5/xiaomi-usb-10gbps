@@ -75,9 +75,9 @@ Host 模式的信号裕量仍需实测。
 | 设备端读文件 | 约 1 GB/s |
 | MTP 大文件（Gen2 写入） | 峰值约 479.7 MiB/s |
 
-链路已工作在 Gen2。ADB 单流偏低不是主机 IN 通路问题：同机同链路 MTP 峰值约 479.7 MiB/s；瓶颈集中在 adbd 的 `bMaxBurst = 0` 与 ADB 单流协议。真实文件下 mb4 的四并发已到 191.7–207.0 MiB/s，但仍未达到 Xiaomi 指南的 770 MB/s 量级。
+链路协商为 Gen2。MTP 写入和 ADB pull 方向相反，Bulk IN 的瓶颈仍需按请求测量。
 
-push 的 776 MiB/s 来自 512 MiB 测试文件，疑似零填充；ADB 默认压缩会把数据量压得很小。该数字只用于判断「已超过 Gen1」，不作为真实吞吐。
+512 MiB push 的 776 MiB/s 按源文件大小计算。可压缩数据的成绩不能用于判定总线吞吐或协商速率。
 
 ### ADB 吞吐限制
 
@@ -89,13 +89,17 @@ push 的 776 MiB/s 来自 512 MiB 测试文件，疑似零填充；ADB 默认压
 
 DWC3 把 `maxburst = bMaxBurst + 1` 写入 `DEPCFG_BURST_SIZE`，因此 ADB 的最大突发为 1 KiB，MTP 为 7 KiB。16 KiB 的 adbd 请求在 GT5 Pro 的 6.1 内核上还会走 `vmalloc + SG`（`f_fs.c` 的 `data_len > PAGE_SIZE` 分支）。
 
-已验证的缓解方式：
+固定设备端请求块为 512 KiB，真实文件 pull 的多轮记录如下。速度单位为 MiB/s，四并发按合计吞吐计。
 
-- `adb pull -Z` 多并发：四并发约 455.7 MiB/s；
-- MTP 大文件：峰值约 479.7 MiB/s；
-- `ADB_BURST_MODE=1`（旧 delayed_ack）：单流约 135 MiB/s。
+| 端点突发参数 | 单流 | 四并发 |
+| --- | --- | --- |
+| 6 | 119–126 | 353 / 203 / 362 |
+| 8 | 129–159 | 两轮 344–374，另一次约 200 |
+| 15 | 128–151，中位约 137 | 386–438，中位约 419 |
 
-GT5 Pro 实测：`bMaxBurst` 0 → 4 可正常启动，真实文件单流 83.7–106.1 MiB/s、4 并发 191.7–207.0 MiB/s。0 → 15 只做过一次运行时尝试，adbd 启动失败、USB 不枚举；样本不足，不能据此认定硬件不支持。下一步先试 6/8 等中间值，并评估 16 KiB → 256 KiB 块大小的影响。
+当前实验版采用 15 + 512 KiB。RMX3888 已验证 KernelSU 模块重启挂载，运行中 adbd 的 SHA-256 为 `a962df76bf48d19e4c1caf830ab6d29f9c1dc4d10fccf4a19b938df7595a9869`。表中吞吐来自同一实验二进制的前期测试。
+
+Windows adb 37.0.3 的 WinUSB 读调用将请求长度作为参数传入。实际包长、同时在途请求数和完成间隔仍待采样。后续以同一批真实文件交错复测原厂与实验版，每组至少三轮并校验文件；再对齐主机 Bulk IN 与设备端 FunctionFS/DWC3 的提交和完成时间，判断空档出现在何处。
 
 模块方式必须在 bind mount 后执行 `mount -o remount,suid`，否则 SELinux 的 `nosuid_transition` 会拒绝 `init` → `adbd` 域切换，adbd 不会启动。不要改 `tx-fifo-max-num = 16`，片上 TX RAM 只有 27,696 字节，最多设 8。
 
@@ -163,7 +167,7 @@ python realme/build_gt5pro_usb_v2.py --mode speed \
 2. 将速度 DTBO 刷入当前槽的 `dtbo` 分区。
 3. 开机后确认 `su -c 'cat /sys/class/udc/a600000.dwc3/current_speed'` 为 `super-speed-plus`。
 4. USBTreeView 应显示 `USB Version 3.2 Gen 2 (10 Gbit/s)` 和 `SuperSpeedPlus`。
-5. 在系统空闲时用随机数据或真实大文件测试 MTP/ADB 吞吐，不要用零填充文件；ADB 单流受 adbd 的 `bMaxBurst = 0` 限制。
+5. 在系统空闲时用真实文件测试 MTP/ADB，记录方向、压缩设置、实际字节数与总耗时。
 6. Host 模式（接 U 盘）仍为 5G，待 `host_only` 模块移植后验证。
 
 ### 校验已发布产物
