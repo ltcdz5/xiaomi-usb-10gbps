@@ -69,7 +69,8 @@ Host 模式的信号裕量仍需实测。
 | 链路速度 | `super-speed-plus`（USB 3.2 Gen 2，10 Gbit/s） |
 | ADB push 512 MiB（疑似零填充） | 0.66 秒，776 MiB/s；受 ADB 压缩影响，不能作为裸吞吐依据 |
 | ADB pull 单流 | 76–82 MiB/s；开启 delayed ACK 后约 135 MiB/s |
-| ADB pull 4 并发 | 455.7 MiB/s |
+| ADB pull 单流（adbd `bMaxBurst = 4` 运行时测试） | 83–115 MiB/s；原厂同条件 43–67 MiB/s，提升约 1.5–2.2 倍 |
+| ADB pull 4 并发 | 455.7 MiB/s（近期复测不稳定，待复核） |
 | `adb exec-out` | 16.7 MiB/s |
 | 设备端读文件 | 约 1 GB/s |
 | MTP 大文件（Gen2 写入） | 峰值约 479.7 MiB/s |
@@ -94,7 +95,9 @@ DWC3 把 `maxburst = bMaxBurst + 1` 写入 `DEPCFG_BURST_SIZE`，因此 ADB 的�
 - MTP 大文件：峰值约 479.7 MiB/s；
 - `ADB_BURST_MODE=1`（旧 delayed_ack）：单流约 135 MiB/s。
 
-彻底修复需要修改 adbd 用户态常量：`bMaxBurst` 0 → 15，读写块 16 KiB → 256 KiB。该方案来自小米 10G 指南，在同代平台实测 412 → 770 MB/s（四并发）；尚未在 GT5 Pro 上验证。不要改 `tx-fifo-max-num = 16`，片上 TX RAM 只有 27,696 字节，最多设 8。
+GT5 Pro 实测：`bMaxBurst` 0 → 4 可正常启动，单流提升到 83–115 MiB/s；0 → 15 会让 adbd 启动失败、USB 不枚举，不能直接套用小米指南的 15。下一步应在 6/8 等中间值上做单变量测试，并评估 16 KiB → 256 KiB 块大小的影响。
+
+模块方式必须在 bind mount 后执行 `mount -o remount,suid`，否则 SELinux 的 `nosuid_transition` 会拒绝 `init` → `adbd` 域切换，adbd 不会启动。不要改 `tx-fifo-max-num = 16`，片上 TX RAM 只有 27,696 字节，最多设 8。
 
 ## DTBO 版本
 
