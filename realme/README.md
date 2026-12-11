@@ -68,7 +68,7 @@ Host 模式的信号裕量仍需实测。
 | 设备 | RMX3888（GT5 Pro），SM8650 |
 | 链路速度 | `super-speed-plus`（USB 3.2 Gen 2，10 Gbit/s） |
 | ADB push 512 MiB（疑似零填充） | 0.66 秒，776 MiB/s；受 ADB 压缩影响，不能作为裸吞吐依据 |
-| ADB pull 单流 | 76–82 MiB/s；开启 delayed ACK 后约 135 MiB/s |
+| ADB pull 单流 | 43–82 MiB/s（不同负载/时段）；开启 delayed ACK 后约 135 MiB/s |
 | ADB pull 单流（adbd `bMaxBurst = 4` 运行时测试） | 83–115 MiB/s；原厂同条件 43–67 MiB/s，提升约 1.5–2.2 倍 |
 | ADB pull 4 并发 | 455.7 MiB/s（近期复测不稳定，待复核） |
 | `adb exec-out` | 16.7 MiB/s |
