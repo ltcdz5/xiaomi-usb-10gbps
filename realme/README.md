@@ -6,7 +6,8 @@
 
 ## 结论
 
-- 硬件支持 USB 3.2 Gen 2（10Gbps）。设备模式刷入速度 DTBO 后协商为 `super-speed-plus`，ADB push 512 MiB 用时 0.66 秒，约 776 MiB/s（6.51 Gbps）。
+- 硬件支持 USB 3.2 Gen 2（10Gbps）。设备模式刷入速度 DTBO 后协商为 `super-speed-plus`。
+- ADB 吞吐的剩余限制在用户态 `adbd`：原厂 `com.android.adbd` 的 SS 端点 `bMaxBurst = 0`；AOSP 与 Find N5 均为 4，同机 MTP 为 6。
 - Device 模式的限制在设备树：原厂内层 `dwc3` 节点 `maximum-speed = "super-speed"`。
 - Host 模式的限制在 OPLUS 驱动：`dwc3_otg_start_host()` 写入 `FORCE_GEN1`，DTBO 无法覆盖。
 - PHY 的 `qcom,qmp-phy-init-seq` 覆盖会被 ABL 拒绝，带 PHY 覆盖的 DTBO 会回 fastboot。当前可用产物只改速度。
@@ -66,18 +67,34 @@ Host 模式的信号裕量仍需实测。
 | --- | --- |
 | 设备 | RMX3888（GT5 Pro），SM8650 |
 | 链路速度 | `super-speed-plus`（USB 3.2 Gen 2，10 Gbit/s） |
-| ADB push 512 MiB | 0.66 秒，776 MiB/s ≈ 6.51 Gbps |
-| ADB pull 单流 | 76 MiB/s |
-| ADB pull 4 并发 | 114 MiB/s |
+| ADB push 512 MiB（疑似零填充） | 0.66 秒，776 MiB/s；受 ADB 压缩影响，不能作为裸吞吐依据 |
+| ADB pull 单流 | 76–82 MiB/s；开启 delayed ACK 后约 135 MiB/s |
+| ADB pull 4 并发 | 455.7 MiB/s |
 | `adb exec-out` | 16.7 MiB/s |
 | 设备端读文件 | 约 1 GB/s |
-| MTP 大文件（Gen1） | 最高约 450 MiB/s |
+| MTP 大文件（Gen2 写入） | 峰值约 479.7 MiB/s |
 
-push 方向已超过 Gen1 带宽，证明链路确实工作在 Gen2。
+链路已工作在 Gen2。ADB 单流偏低不是主机 IN 通路问题：同机同链路 MTP 峰值约 479.7 MiB/s，ADB 四并发 455.7 MiB/s；瓶颈集中在 adbd 的 `bMaxBurst = 0` 与 ADB 单流协议。
 
-pull 方向的数字明显异常：设备端读文件约 1 GB/s，删除 MTP function 后速度没有变化，说明瓶颈在主机侧 USB IN 通路，不是手机存储或 USB 协议。
+push 的 776 MiB/s 来自 512 MiB 测试文件，疑似零填充；ADB 默认压缩会把数据量压得很小。该数字只用于判断「已超过 Gen1」，不作为真实吞吐。
 
-注意 Gen1 下的 450 MiB/s 是 MTP 传输大文件的峰值，不是 adb pull，两者走不同的 function 与主机侧协议栈，不能直接对比。Gen2 状态没有做同条件 MTP 对照，因此「Gen2 反而更慢」这个判断目前不成立，只把 adb pull 的低值记为待查的开放问题。
+### ADB 吞吐限制
+
+原厂 adbd（`com.android.adbd` 37.0.0）的 SS 端点描述符 `bMaxBurst = 0`：
+
+- AOSP Android 12–16：`bMaxBurst = 4`；
+- OPPO Find N5 的 Google 原版 adbd：`bMaxBurst = 4`；
+- 同机 MTP `libmtp.so`：`bMaxBurst = 6`。
+
+DWC3 把 `maxburst = bMaxBurst + 1` 写入 `DEPCFG_BURST_SIZE`，因此 ADB 的最大突发为 1 KiB，MTP 为 7 KiB。16 KiB 的 adbd 请求在 GT5 Pro 的 6.1 内核上还会走 `vmalloc + SG`（`f_fs.c` 的 `data_len > PAGE_SIZE` 分支）。
+
+已验证的缓解方式：
+
+- `adb pull -Z` 多并发：四并发约 455.7 MiB/s；
+- MTP 大文件：峰值约 479.7 MiB/s；
+- `ADB_BURST_MODE=1`（旧 delayed_ack）：单流约 135 MiB/s。
+
+彻底修复需要修改 adbd 用户态常量：`bMaxBurst` 0 → 15，读写块 16 KiB → 256 KiB。该方案来自小米 10G 指南，在同代平台实测 412 → 770 MB/s（四并发）；尚未在 GT5 Pro 上验证。不要改 `tx-fifo-max-num = 16`，片上 TX RAM 只有 27,696 字节，最多设 8。
 
 ## DTBO 版本
 
@@ -143,7 +160,7 @@ python realme/build_gt5pro_usb_v2.py --mode speed \
 2. 将速度 DTBO 刷入当前槽的 `dtbo` 分区。
 3. 开机后确认 `su -c 'cat /sys/class/udc/a600000.dwc3/current_speed'` 为 `super-speed-plus`。
 4. USBTreeView 应显示 `USB Version 3.2 Gen 2 (10 Gbit/s)` 和 `SuperSpeedPlus`。
-5. 在系统空闲时测试吞吐：512 MiB push 应明显快于 Gen1。
+5. 在系统空闲时用随机数据或真实大文件测试 MTP/ADB 吞吐，不要用零填充文件；ADB 单流受 adbd 的 `bMaxBurst = 0` 限制。
 6. Host 模式（接 U 盘）仍为 5G，待 `host_only` 模块移植后验证。
 
 ### 校验已发布产物
