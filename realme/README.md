@@ -68,14 +68,14 @@ Host 模式的信号裕量仍需实测。
 | 设备 | RMX3888（GT5 Pro），SM8650 |
 | 链路速度 | `super-speed-plus`（USB 3.2 Gen 2，10 Gbit/s） |
 | ADB push 512 MiB（疑似零填充） | 0.66 秒，776 MiB/s；受 ADB 压缩影响，不能作为裸吞吐依据 |
-| ADB pull 单流 | 43–82 MiB/s（不同负载/时段）；开启 delayed ACK 后约 135 MiB/s |
-| ADB pull 单流（adbd `bMaxBurst = 4` 运行时测试） | 83–115 MiB/s；原厂同条件 43–67 MiB/s，提升约 1.5–2.2 倍 |
-| ADB pull 4 并发 | 有效复测仅 24.9 MiB/s（原厂）/ 9.0 MiB/s（mb4），低于单流；旧 455.7 为无效数据 |
+| ADB pull 单流 | 78.6–81.2 MiB/s（真实随机文件）；零填充 43–82；delayed ACK 约 135 MiB/s |
+| ADB pull 单流（adbd `bMaxBurst = 4` 运行时测试） | 83.7–106.1 MiB/s |
+| ADB pull 4 并发（真实随机文件） | 原厂 61.6–73.9 MiB/s；mb4 191.7–207.0 MiB/s |
 | `adb exec-out` | 16.7 MiB/s |
 | 设备端读文件 | 约 1 GB/s |
 | MTP 大文件（Gen2 写入） | 峰值约 479.7 MiB/s |
 
-链路已工作在 Gen2。ADB 单流偏低不是主机 IN 通路问题：同机同链路 MTP 峰值约 479.7 MiB/s；瓶颈集中在 adbd 的 `bMaxBurst = 0` 与 ADB 单流协议。当前 ADB 并发反而低于单流，不能拿并发吞吐作为链路证据。
+链路已工作在 Gen2。ADB 单流偏低不是主机 IN 通路问题：同机同链路 MTP 峰值约 479.7 MiB/s；瓶颈集中在 adbd 的 `bMaxBurst = 0` 与 ADB 单流协议。真实文件下 mb4 的四并发已到 191.7–207.0 MiB/s，但仍未达到 Xiaomi 指南的 770 MB/s 量级。
 
 push 的 776 MiB/s 来自 512 MiB 测试文件，疑似零填充；ADB 默认压缩会把数据量压得很小。该数字只用于判断「已超过 Gen1」，不作为真实吞吐。
 
@@ -95,7 +95,7 @@ DWC3 把 `maxburst = bMaxBurst + 1` 写入 `DEPCFG_BURST_SIZE`，因此 ADB 的�
 - MTP 大文件：峰值约 479.7 MiB/s；
 - `ADB_BURST_MODE=1`（旧 delayed_ack）：单流约 135 MiB/s。
 
-GT5 Pro 实测：`bMaxBurst` 0 → 4 可正常启动，单流提升到 83–115 MiB/s；0 → 15 会让 adbd 启动失败、USB 不枚举，不能直接套用小米指南的 15。下一步应在 6/8 等中间值上做单变量测试，并评估 16 KiB → 256 KiB 块大小的影响。
+GT5 Pro 实测：`bMaxBurst` 0 → 4 可正常启动，真实文件单流 83.7–106.1 MiB/s、4 并发 191.7–207.0 MiB/s。0 → 15 只做过一次运行时尝试，adbd 启动失败、USB 不枚举；样本不足，不能据此认定硬件不支持。下一步先试 6/8 等中间值，并评估 16 KiB → 256 KiB 块大小的影响。
 
 模块方式必须在 bind mount 后执行 `mount -o remount,suid`，否则 SELinux 的 `nosuid_transition` 会拒绝 `init` → `adbd` 域切换，adbd 不会启动。不要改 `tx-fifo-max-num = 16`，片上 TX RAM 只有 27,696 字节，最多设 8。
 
